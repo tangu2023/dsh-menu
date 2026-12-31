@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
 		Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 		const React = require("react");
 		const { jsx, jsxs, Fragment } = require("react/jsx-runtime");
-		const { useEffect, useRef, useState, useSyncExternalStore } = React;
+		const { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } = React;
 
 		//#region locale
 		const NS = "workspaceFilesMenu";
@@ -133,10 +133,12 @@ window.__ModuleLoader__.load({
 		const STYLES = `
 .wfm-card {
 	box-sizing: border-box;
-	min-width: 208px;
-	max-width: 320px;
+	width: max-content;
+	min-width: min(208px, calc(100% - 16px));
+	max-width: min(320px, calc(100% - 16px));
 	max-height: min(360px, calc(100vh - 20px));
 	overflow-y: auto;
+	overscroll-behavior: contain;
 	padding: 4px;
 	display: flex;
 	flex-direction: column;
@@ -151,6 +153,7 @@ window.__ModuleLoader__.load({
 	--dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
 	--dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
+.wfm-card > * { flex-shrink: 0; }
 .wfm-portal {
 	position: fixed;
 	z-index: 2100;
@@ -375,7 +378,23 @@ window.__ModuleLoader__.load({
 				return () => clearTimeout(timer);
 			}, [state === null ? null : state.toast]);
 
-			// Outside pointer / Escape / scroll / resize close.
+			// Position before paint and remeasure when an inline form or error changes the card.
+			useLayoutEffect(() => {
+				const card = cardRef.current;
+				if (!state?.open || !card) return;
+				const position = () => {
+					const { width, height } = card.getBoundingClientRect();
+					const { clientWidth, clientHeight } = document.documentElement;
+					card.style.left = Math.max(8, Math.min(state.x, clientWidth - width - 8)) + "px";
+					card.style.top = Math.max(8, Math.min(state.y, clientHeight - height - 8)) + "px";
+				};
+				position();
+				const observer = new ResizeObserver(position);
+				observer.observe(card);
+				return () => observer.disconnect();
+			}, [state?.open, state?.x, state?.y]);
+
+			// Outside pointer / Escape / outside scroll / resize close.
 			useEffect(() => {
 				if (state === null || !state.open) return;
 				const close = () => {
@@ -388,7 +407,9 @@ window.__ModuleLoader__.load({
 				const onKeyDown = (event) => {
 					if (event.key === "Escape") close();
 				};
-				const onScroll = () => close();
+				const onScroll = (event) => {
+					if (!cardRef.current?.contains(event.target)) close();
+				};
 				const onResize = () => close();
 				document.addEventListener("pointerdown", onPointerDown, true);
 				document.addEventListener("keydown", onKeyDown, true);
@@ -424,9 +445,6 @@ window.__ModuleLoader__.load({
 			}
 
 			const isDirectory = state.type === "directory";
-			const left = Math.max(8, Math.min(state.x, window.innerWidth - 216));
-			const top = Math.max(8, Math.min(state.y, window.innerHeight - 64));
-			const style = { left, top };
 
 			const close = () => setState({ open: false, phase: "menu", error: null });
 
@@ -605,7 +623,6 @@ window.__ModuleLoader__.load({
 			return jsx("div", {
 				ref: cardRef,
 				className: "wfm-portal wfm-card",
-				style,
 				role: "menu",
 				"data-workspace-files-menu": true,
 				children: content
